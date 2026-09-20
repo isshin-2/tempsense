@@ -228,6 +228,31 @@ export async function testSMTP() {
   return data;
 }
 
+// ===== WhatsApp Settings =====
+export async function fetchWhatsAppSettings() {
+  const res = await fetch(`${API_BASE}/settings/whatsapp`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch WhatsApp settings');
+  return res.json();
+}
+
+export async function updateWhatsAppSettings(data) {
+  const res = await fetch(`${API_BASE}/settings/whatsapp`, {
+    method: 'POST', headers: authHeaders(), body: JSON.stringify(data),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || 'Failed to update WhatsApp settings');
+  return json;
+}
+
+export async function testWhatsAppMessage(data) {
+  const res = await fetch(`${API_BASE}/settings/whatsapp/test`, {
+    method: 'POST', headers: authHeaders(), body: JSON.stringify(data),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || 'WhatsApp test failed');
+  return json;
+}
+
 // ===== Scheduled Reports =====
 export async function fetchSchedules() {
   const res = await fetch(`${API_BASE}/settings/reports`, { headers: authHeaders() });
@@ -353,9 +378,17 @@ export async function updateCompanyName(companyName) {
 
 // ===== Server Lock Status =====
 export async function fetchServerStatus() {
-  const res = await fetch(`${API_BASE}/auth/status`);
-  if (!res.ok) throw new Error('Failed to fetch server status');
-  return res.json();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(`${API_BASE}/auth/status`, { signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (!res.ok) throw new Error('Failed to fetch server status');
+    return res.json();
+  } catch (err) {
+    clearTimeout(timeoutId);
+    throw err;
+  }
 }
 
 export async function unlockServer(decryptionKey) {

@@ -1,5 +1,6 @@
 const pool = require('../db/pool');
 const { sendEmail } = require('./emailService');
+const { sendWhatsAppAlert } = require('./whatsappService');
 
 /**
  * Check if an alert was already sent for this node within the last hour.
@@ -14,12 +15,16 @@ async function checkAndAlert(nodeId, nodeName, roomName, siteName, readings) {
 
     const breaches = [];
 
-    // Check each temperature field using custom sensor labels
+    // Check external temperature probes
     const tempFields = [
       { key: 't1', label: node.t1_name || 'DS18 Probe 1', value: readings.t1 },
       { key: 't2', label: node.t2_name || 'DS18 Probe 2', value: readings.t2 },
-      { key: 'td', label: node.td_name || 'DHT Temperature', value: readings.td },
     ];
+
+    // Only include device onboard sensor (td) in alert evaluation if explicitly enabled for this node
+    if (node.alert_onboard === true) {
+      tempFields.push({ key: 'td', label: node.td_name || 'Device Onboard Sensor', value: readings.td });
+    }
 
     for (const f of tempFields) {
       if (f.value !== null && f.value !== undefined) {
@@ -89,6 +94,20 @@ This is an automated alert from the Tempsense Monitoring System.
       console.log(`[ALERT] Email sent to ${recipient} for node ${nodeId}`);
     } catch (emailErr) {
       console.error('[ALERT] Email send failed:', emailErr.message);
+    }
+
+    // Send WhatsApp notification via whatsappService (if enabled)
+    try {
+      await sendWhatsAppAlert({
+        nodeName,
+        siteName,
+        roomName,
+        deviceId: node.device_id,
+        breaches,
+        nodeId
+      });
+    } catch (waErr) {
+      console.error('[ALERT] WhatsApp alert send failed:', waErr.message);
     }
 
     // Log the alert regardless of email success

@@ -8,6 +8,14 @@
  */
 
 require('dotenv').config();
+
+process.on('uncaughtException', (err) => {
+  console.error('[CRITICAL] Uncaught Exception:', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[CRITICAL] Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
 const express = require('express');
 const http = require('http');
 const cors = require('cors');
@@ -57,7 +65,8 @@ function tryUnlock(rawKey) {
   if (!rawKey) return false;
   const decodedKey = decodeCaesar(rawKey, 28);
   const decrypted = decryptSMTPPassword(decodedKey);
-  if (decrypted === 'kqqt sqsq exfk ljdx') {
+  const passHash = decrypted ? crypto.createHash('sha256').update(decrypted).digest('hex') : null;
+  if (passHash === '497dca04bb7caeb320639e82136e4a208a63596cd125300d769f964a1c5a90af') {
     process.env.DECRYPTED_SMTP_PASS = decrypted;
     process.env.SYSTEM_DECRYPTION_KEY = decodedKey;
     return true;
@@ -75,6 +84,7 @@ const settingsRoutes = require('./routes/settings');
 
 const PORT = parseInt(process.env.PORT) || 3001;
 const TCP_PORT = parseInt(process.env.TCP_PORT) || 1024;
+const UI_PORT = parseInt(process.env.UI_PORT) || 5173;
 
 const app = express();
 const server = http.createServer(app);
@@ -251,6 +261,7 @@ async function initDB() {
     await pool.query(`ALTER TABLE nodes ADD COLUMN IF NOT EXISTS t2_name VARCHAR(100) DEFAULT 'DS18 #2'`);
     await pool.query(`ALTER TABLE nodes ADD COLUMN IF NOT EXISTS td_name VARCHAR(100) DEFAULT 'DHT Temp'`);
     await pool.query(`ALTER TABLE nodes ADD COLUMN IF NOT EXISTS humidity_name VARCHAR(100) DEFAULT 'Humidity'`);
+    await pool.query(`ALTER TABLE nodes ADD COLUMN IF NOT EXISTS alert_onboard BOOLEAN DEFAULT FALSE`);
     await pool.query(`ALTER TABLE scheduled_reports ADD COLUMN IF NOT EXISTS exclude_alerts BOOLEAN DEFAULT FALSE`);
     await pool.query(`ALTER TABLE smtp_settings ADD COLUMN IF NOT EXISTS alert_cooldown INT DEFAULT 60`);
     await pool.query(`ALTER TABLE gdrive_settings ADD COLUMN IF NOT EXISTS sync_interval INT DEFAULT 24`);
@@ -291,7 +302,7 @@ async function initDB() {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS system_settings (
         id                     SERIAL PRIMARY KEY,
-        auto_update_enabled    BOOLEAN DEFAULT TRUE,
+        auto_update_enabled    BOOLEAN DEFAULT FALSE,
         auto_update_interval   INT DEFAULT 24, -- in hours
         last_update_check      TIMESTAMP,
         update_available       BOOLEAN DEFAULT FALSE,
@@ -302,8 +313,45 @@ async function initDB() {
     // Seed default system settings if table is empty
     const settingsCheck = await pool.query('SELECT COUNT(*) FROM system_settings');
     if (parseInt(settingsCheck.rows[0].count) === 0) {
-      await pool.query('INSERT INTO system_settings (auto_update_enabled, auto_update_interval) VALUES (TRUE, 24)');
+      await pool.query('INSERT INTO system_settings (auto_update_enabled, auto_update_interval) VALUES (FALSE, 24)');
       console.log('[DB] Default system settings seeded');
+    }
+
+    // Create whatsapp_settings table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS whatsapp_settings (
+        id               SERIAL PRIMARY KEY,
+        enabled          BOOLEAN DEFAULT FALSE,
+        provider         VARCHAR(50) DEFAULT 'ultramsg',
+        recipients       TEXT DEFAULT '',
+        account_id       TEXT DEFAULT '',
+        auth_token       TEXT DEFAULT '',
+        sender_phone     VARCHAR(50) DEFAULT '',
+        template_name    VARCHAR(100) DEFAULT '',
+        webhook_url      TEXT DEFAULT '',
+        alert_cooldown   INT DEFAULT 60,
+        updated_at       TIMESTAMP DEFAULT NOW()
+      )
+    `);
+
+    // Create whatsapp_logs table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS whatsapp_logs (
+        id            SERIAL PRIMARY KEY,
+        recipient     VARCHAR(50),
+        message       TEXT,
+        provider      VARCHAR(50),
+        status        VARCHAR(20),
+        error_message TEXT,
+        sent_at       TIMESTAMP DEFAULT NOW()
+      )
+    `);
+
+    // Seed default whatsapp_settings row if empty
+    const waCheck = await pool.query('SELECT COUNT(*) FROM whatsapp_settings');
+    if (parseInt(waCheck.rows[0].count) === 0) {
+      await pool.query("INSERT INTO whatsapp_settings (id, enabled, provider, recipients, account_id, auth_token, sender_phone) VALUES (1, FALSE, 'ultramsg', '', '', '', '')");
+      console.log('[DB] Default whatsapp settings seeded');
     }
 
 
@@ -448,6 +496,14 @@ async function initializeSMTPKey() {
 
 // ===== Start =====
 async function start() {
+  // Pre-unlock if key is provided in environment so isLocked is false before binding
+  if (process.env.SMTP_DECRYPTION_KEY) {
+    if (tryUnlock(process.env.SMTP_DECRYPTION_KEY)) {
+      console.log('[SMTP] Decryption key accepted from environment. Default SMTP enabled.');
+      isLocked = false;
+    }
+  }
+
   setLockedStateProvider(() => isLocked);
   startMDNS();
 
@@ -473,22 +529,48 @@ async function start() {
     console.log(`  TCP Port:  ${TCP_PORT}`);
     if (isLocked) {
       console.log(`  [STATUS]   SYSTEM IS LOCKED (decryption required)`);
+    } else {
+      console.log(`  [STATUS]   SYSTEM IS UNLOCKED`);
     }
     console.log(`====================================\n`);
 
-    // Initialize key prompt/auto-unlock asynchronously
-    initializeSMTPKey().then(async (unlocked) => {
-      if (unlocked) {
-        try {
-          await setupUnlockedServices();
-        } catch (err) {
-          console.error('[SERVER] System initialization failed on startup:', err.message);
+    if (!isLocked) {
+      setupUnlockedServices().catch((err) => {
+        console.error('[SERVER] System initialization failed on startup:', err.message);
+      });
+    } else {
+      // Initialize key prompt/auto-unlock asynchronously
+      initializeSMTPKey().then(async (unlocked) => {
+        if (unlocked) {
+          try {
+            await setupUnlockedServices();
+          } catch (err) {
+            console.error('[SERVER] System initialization failed on startup:', err.message);
+          }
         }
-      }
-    }).catch((err) => {
-      console.error('[SERVER] SMTP key initialization failed:', err.message);
-    });
+      }).catch((err) => {
+        console.error('[SERVER] SMTP key initialization failed:', err.message);
+      });
+    }
   });
+
+  // Also bind to UI_PORT (5173) so users and network clients can access directly without separate dev server
+  if (UI_PORT !== PORT) {
+    const uiServer = http.createServer(app);
+    uiServer.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        console.log(`[UI] Port ${UI_PORT} in use by another process. Serving UI on port ${PORT}.`);
+      } else {
+        console.warn(`[UI] Warning on port ${UI_PORT}:`, err.message);
+      }
+    });
+    uiServer.listen(UI_PORT, '0.0.0.0', () => {
+      try {
+        io.attach(uiServer);
+      } catch (e) {}
+      console.log(`  Web UI:    http://localhost:${UI_PORT}`);
+    });
+  }
 
   startTCPServer(TCP_PORT);
 }

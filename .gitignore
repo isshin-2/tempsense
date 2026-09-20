@@ -25,3 +25,15 @@ pgdata/
 
 # Local backups / configuration files
 backend/smtp_settings.json
+
+# Logs
+*.log
+backend/*.log
+frontend/*.log
+ps-test.log
+
+# Installer binaries and build artifacts
+installer/Output/
+installer/release_stage/
+installer/inno-bin/
+installer/*.exe

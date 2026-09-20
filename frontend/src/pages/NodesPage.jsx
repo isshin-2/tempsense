@@ -13,7 +13,7 @@ export default function NodesPage() {
     roomId: '', deviceId: '', name: '', location: '', ipAddress: '',
     tcpPort: 8080, samplingInterval: 5,
     tempHigh: 30, tempLow: 2, humidityHigh: 80, humidityLow: 20,
-    notes: '', isActive: true
+    notes: '', isActive: true, alertOnboard: false
   });
 
   useEffect(() => {
@@ -42,6 +42,7 @@ export default function NodesPage() {
       humidityHigh: node.humidity_high,
       humidityLow: node.humidity_low,
       isActive: node.is_active,
+      alertOnboard: node.alert_onboard === true,
       notes: node.notes || '',
     });
     setShowModal(true);
@@ -72,7 +73,7 @@ export default function NodesPage() {
       roomId: '', deviceId: '', name: '', location: '', ipAddress: '',
       tcpPort: 8080, samplingInterval: 5,
       tempHigh: 30, tempLow: 2, humidityHigh: 80, humidityLow: 20,
-      notes: '', isActive: true
+      notes: '', isActive: true, alertOnboard: false
     });
   }
 
@@ -233,6 +234,11 @@ export default function NodesPage() {
                 <input type="checkbox" id="isActive" checked={form.isActive}
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
                 <label htmlFor="isActive">Node is Active</label>
+              </div>
+              <div className="form-group flex items-center gap-2">
+                <input type="checkbox" id="alertOnboard" checked={form.alertOnboard}
+                  onChange={(e) => setForm({ ...form, alertOnboard: e.target.checked })} />
+                <label htmlFor="alertOnboard">Enable Onboard Sensor Alerts (DHT / Board Temp)</label>
               </div>
               <div className="modal-actions">
                 <button className="btn btn-ghost" type="button" onClick={() => setShowModal(false) || setEditingNode(null)}>Cancel</button>

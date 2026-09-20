@@ -159,9 +159,40 @@ CREATE TABLE IF NOT EXISTS gdrive_settings (
   updated_at           TIMESTAMP DEFAULT NOW()
 );
 
+-- 13. WHATSAPP NOTIFICATION SETTINGS
+CREATE TABLE IF NOT EXISTS whatsapp_settings (
+  id               SERIAL PRIMARY KEY,
+  enabled          BOOLEAN DEFAULT FALSE,
+  provider         VARCHAR(50) DEFAULT 'ultramsg', -- 'ultramsg', 'twilio', 'meta', 'callmebot', 'webhook'
+  recipients       TEXT DEFAULT '',
+  account_id       TEXT DEFAULT '',
+  auth_token       TEXT DEFAULT '',
+  sender_phone     VARCHAR(50) DEFAULT '',
+  template_name    VARCHAR(100) DEFAULT '',
+  webhook_url      TEXT DEFAULT '',
+  alert_cooldown   INT DEFAULT 60,
+  updated_at       TIMESTAMP DEFAULT NOW()
+);
+
+-- 14. WHATSAPP LOGS
+CREATE TABLE IF NOT EXISTS whatsapp_logs (
+  id            SERIAL PRIMARY KEY,
+  recipient     VARCHAR(50),
+  message       TEXT,
+  provider      VARCHAR(50),
+  status        VARCHAR(20), -- 'success', 'failure'
+  error_message TEXT,
+  sent_at       TIMESTAMP DEFAULT NOW()
+);
+
 -- Seed: Default account
 INSERT INTO accounts (name) VALUES ('Maxworth Techserv')
   ON CONFLICT DO NOTHING;
+
+-- Seed: Default whatsapp_settings row
+INSERT INTO whatsapp_settings (id, enabled, provider, recipients, account_id, auth_token, sender_phone)
+VALUES (1, FALSE, 'ultramsg', '', '', '', '')
+ON CONFLICT (id) DO NOTHING;
 
 -- Seed: Default gdrive_settings row
 INSERT INTO gdrive_settings (id, use_sync, client_id, client_secret, refresh_token, folder_id)

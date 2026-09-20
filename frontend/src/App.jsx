@@ -80,7 +80,7 @@ export default function App() {
       } catch (err) {
         if (active) {
           setLoadingMessage('Connecting to server...');
-          timer = setTimeout(checkStatus, 2000);
+          timer = setTimeout(checkStatus, 1500);
         }
       }
     }

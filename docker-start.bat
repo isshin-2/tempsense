@@ -47,9 +47,11 @@ docker info >nul 2>&1
 if %errorlevel% equ 0 goto docker_running
 
 echo   Docker daemon is not running! Attempting to start Docker Desktop...
-if not exist "C:\Program Files\Docker\Docker\Docker Desktop.exe" goto docker_missing
+set "DOCKER_EXE=C:\Program Files\Docker\Docker\Docker Desktop.exe"
+if exist "%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe" set "DOCKER_EXE=%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe"
+if not exist "!DOCKER_EXE!" goto docker_missing
 
-start "" "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+start "" "!DOCKER_EXE!"
 echo   Waiting for Docker to start (this can take 30-60 seconds)...
 
 :wait_docker

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { 
   fetchSMTP, updateSMTP, testSMTP,
+  fetchWhatsAppSettings, updateWhatsAppSettings, testWhatsAppMessage,
   fetchUpdateStatus, checkUpdates, installUpdate, saveUpdateConfig, runSystemDiagnostics,
   fetchNodes, updateNode, restoreDatabase, updateCompanyName,
   fetchGDriveSettings, saveGDriveSettings, getGDriveAuthUrl, exchangeGDriveCode, syncGDriveNow, disconnectGDrive
@@ -9,7 +10,7 @@ import {
 import { 
   Mail, Shield, Save, Send, Loader2, CheckCircle, XCircle,
   RefreshCw, GitBranch, Play, AlertCircle, Activity,
-  Sliders, Database, Download, Upload, Building, Cloud
+  Sliders, Database, Download, Upload, Building, Cloud, MessageSquare, Smartphone
 } from 'lucide-react';
 
 export default function SettingsPage() {
@@ -54,6 +55,16 @@ export default function SettingsPage() {
   const [gdriveSaving, setGDriveSaving] = useState(false);
   const [gdriveSyncing, setGDriveSyncing] = useState(false);
 
+  // WhatsApp States
+  const [whatsapp, setWhatsapp] = useState({
+    enabled: false, provider: 'ultramsg', recipients: '', account_id: '', auth_token: '', has_token: false,
+    sender_phone: '', template_name: '', webhook_url: '', alert_cooldown: 60
+  });
+  const [waLoading, setWaLoading] = useState(false);
+  const [waTesting, setWaTesting] = useState(false);
+  const [testPhone, setTestPhone] = useState('');
+  const [waStatus, setWaStatus] = useState(null);
+
   // Active settings tab state
   const [activeTab, setActiveTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -63,6 +74,7 @@ export default function SettingsPage() {
   const tabs = [
     { id: 'general', label: 'General Profile', icon: <Building size={18} /> },
     { id: 'smtp', label: 'Alerts & SMTP', icon: <Mail size={18} /> },
+    { id: 'whatsapp', label: 'WhatsApp Alerts', icon: <MessageSquare size={18} /> },
     { id: 'sensors', label: 'Sensor Naming', icon: <Sliders size={18} /> },
     { id: 'backup', label: 'Backup & Restore', icon: <Database size={18} /> },
     { id: 'gdrive', label: 'Google Drive Sync', icon: <Cloud size={18} /> },
@@ -74,6 +86,7 @@ export default function SettingsPage() {
       if (data) setSmtp({ ...data, password: '' }); // Don't show password
     }).catch(console.error);
 
+    loadWhatsAppSettings();
     loadUpdateStatus();
     loadNodes();
     loadGDriveSettings();
@@ -97,6 +110,55 @@ export default function SettingsPage() {
     fetchNodes()
       .then(setNodes)
       .catch(console.error);
+  }
+
+  function loadWhatsAppSettings() {
+    fetchWhatsAppSettings()
+      .then(data => {
+        if (data) setWhatsapp(data);
+      })
+      .catch(console.error);
+  }
+
+  async function handleSaveWhatsApp(e) {
+    e?.preventDefault();
+    setWaLoading(true);
+    setWaStatus(null);
+    try {
+      const res = await updateWhatsAppSettings(whatsapp);
+      setWaStatus({ type: 'success', message: res.message || 'WhatsApp configuration saved successfully!' });
+      loadWhatsAppSettings();
+    } catch (err) {
+      setWaStatus({ type: 'error', message: err.message });
+    } finally {
+      setWaLoading(false);
+    }
+  }
+
+  async function handleTestWhatsApp() {
+    const target = testPhone.trim() || (whatsapp.recipients ? whatsapp.recipients.split(/[,;\n]+/)[0].trim() : '');
+    if (!target) {
+      setWaStatus({ type: 'error', message: 'Please enter a test recipient phone number with country code (e.g. +91XXXXXXXXXX)' });
+      return;
+    }
+    setWaTesting(true);
+    setWaStatus(null);
+    try {
+      const res = await testWhatsAppMessage({
+        provider: whatsapp.provider,
+        account_id: whatsapp.account_id,
+        auth_token: whatsapp.auth_token,
+        sender_phone: whatsapp.sender_phone,
+        recipient: target,
+        template_name: whatsapp.template_name,
+        webhook_url: whatsapp.webhook_url
+      });
+      setWaStatus({ type: 'success', message: res.message || `Test message dispatched successfully to ${target}!` });
+    } catch (err) {
+      setWaStatus({ type: 'error', message: err.message });
+    } finally {
+      setWaTesting(false);
+    }
   }
 
   async function loadGDriveSettings() {
@@ -675,6 +737,333 @@ export default function SettingsPage() {
                       <button className="btn btn-ghost" type="button" onClick={handleTest} disabled={testing || (smtp.use_custom && !smtp.host)} style={{ width: 'auto' }}>
                         {testing ? <Loader2 size={16} className="animate-spin mr-8" /> : <Send size={16} className="mr-8" />}
                         Test Connection
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* Tab: WhatsApp Alerts */}
+              {activeTab === 'whatsapp' && (
+                <div className="card" style={{ margin: 0 }}>
+                  <div className="flex items-center gap-3 mb-24">
+                    <MessageSquare className="text-primary" size={24} />
+                    <div>
+                      <h3 className="m-0">WhatsApp Alert Notifications</h3>
+                      <p className="text-muted text-sm m-0">Send real-time threshold breaches directly to WhatsApp phone numbers</p>
+                    </div>
+                  </div>
+
+                  {waStatus && (
+                    <div style={{
+                      padding: '12px 16px',
+                      borderRadius: '8px',
+                      marginBottom: '20px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      fontSize: '14px',
+                      background: waStatus.type === 'success' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                      color: waStatus.type === 'success' ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)',
+                      border: `1px solid ${waStatus.type === 'success' ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`
+                    }}>
+                      {waStatus.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
+                      <span>{waStatus.message}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSaveWhatsApp}>
+                    <div className="form-group flex items-center gap-2 mb-20">
+                      <input
+                        type="checkbox"
+                        id="waEnabled"
+                        checked={whatsapp.enabled}
+                        onChange={e => setWhatsapp({ ...whatsapp, enabled: e.target.checked })}
+                      />
+                      <label htmlFor="waEnabled" style={{ cursor: 'pointer', fontWeight: 600, fontSize: '15px' }}>
+                        Enable WhatsApp Alert Notifications
+                      </label>
+                    </div>
+
+                    <div className="form-group">
+                      <label style={{ fontWeight: 500 }}>WhatsApp Service Provider</label>
+                      <select
+                        className="form-input"
+                        value={whatsapp.provider}
+                        onChange={e => setWhatsapp({ ...whatsapp, provider: e.target.value })}
+                      >
+                        <option value="tryowbot">TryowBOT (Official WhatsApp BSP - tryowbot.com)</option>
+                        <option value="ultramsg">UltraMsg (Instance API / QR Scan Gateway)</option>
+                        <option value="twilio">Twilio Programmable Messaging API</option>
+                        <option value="meta">Meta WhatsApp Business Cloud API</option>
+                        <option value="callmebot">CallMeBot (Direct Free Gateway for Admins)</option>
+                        <option value="webhook">Custom Webhook / REST Gateway</option>
+                      </select>
+                      <p className="text-xs text-muted mt-4">
+                        {whatsapp.provider === 'tryowbot' && 'Official WhatsApp Business platform by TryowBOT. Uses your TryowBOT API ID, API Key, and approved Template / Broadcast Name.'}
+                        {whatsapp.provider === 'ultramsg' && 'Uses UltraMsg instance gateway. Just scan a QR code on UltraMsg dashboard to send WhatsApp messages.'}
+                        {whatsapp.provider === 'twilio' && 'Official Twilio WhatsApp API. Requires Twilio Account SID, Auth Token, and WhatsApp sender number.'}
+                        {whatsapp.provider === 'meta' && 'Direct official Meta Cloud API. Requires Phone Number ID and Access Token.'}
+                        {whatsapp.provider === 'callmebot' && 'Free gateway for individual numbers. Recipient sends a message to CallMeBot bot on WhatsApp to receive an API key.'}
+                        {whatsapp.provider === 'webhook' && 'Sends a POST request with JSON payload to your custom server, gateway, or Zapier/Make webhook.'}
+                      </p>
+                    </div>
+
+                    <div className="form-group">
+                      <label style={{ fontWeight: 500 }}>Alert Recipient Phone Numbers</label>
+                      <input
+                        className="form-input"
+                        placeholder="+919876543210, +919876543211"
+                        value={whatsapp.recipients}
+                        onChange={e => setWhatsapp({ ...whatsapp, recipients: e.target.value })}
+                        required={whatsapp.enabled}
+                      />
+                      <p className="text-xs text-muted mt-4">
+                        Separate multiple phone numbers with commas. Always include country code (e.g. <code>+91XXXXXXXXXX</code> for India).
+                      </p>
+                    </div>
+
+                    {/* Provider-specific Credentials */}
+                    {whatsapp.provider === 'tryowbot' && (
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                          <div className="form-group">
+                            <label style={{ fontWeight: 500 }}>TryowBOT API ID (App ID)</label>
+                            <input
+                              className="form-input"
+                              placeholder="e.g. your API ID from TryowBOT"
+                              value={whatsapp.account_id}
+                              onChange={e => setWhatsapp({ ...whatsapp, account_id: e.target.value })}
+                              required={whatsapp.enabled}
+                            />
+                            <p className="text-xs text-muted mt-4">
+                              Found in your TryowBOT dashboard under <strong>API</strong> or <strong>Setup</strong>.
+                            </p>
+                          </div>
+                          <div className="form-group">
+                            <label style={{ fontWeight: 500 }}>TryowBOT API Key</label>
+                            <input
+                              className="form-input"
+                              type="password"
+                              placeholder={whatsapp.has_token ? '••••••••' : 'Enter TryowBOT API Key'}
+                              value={whatsapp.auth_token}
+                              onChange={e => setWhatsapp({ ...whatsapp, auth_token: e.target.value })}
+                              required={whatsapp.enabled && !whatsapp.has_token}
+                            />
+                            <p className="text-xs text-muted mt-4">
+                              API Key generated in your TryowBOT account.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Broadcast / Template Name (API Name)</label>
+                          <input
+                            className="form-input"
+                            placeholder="e.g. tempsense_alert or order_update"
+                            value={whatsapp.template_name}
+                            onChange={e => setWhatsapp({ ...whatsapp, template_name: e.target.value })}
+                          />
+                          <p className="text-xs text-muted mt-4">
+                            The approved Broadcast / Campaign API Name in TryowBOT. (Defaults to <code>tempsense_alert</code> if left empty).
+                          </p>
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Custom Endpoint URL (Optional)</label>
+                          <input
+                            className="form-input"
+                            placeholder="https://webapi.tryowbot.com/v1/send"
+                            value={whatsapp.webhook_url}
+                            onChange={e => setWhatsapp({ ...whatsapp, webhook_url: e.target.value })}
+                          />
+                          <p className="text-xs text-muted mt-4">
+                            Leave blank to use official default: <code>https://webapi.tryowbot.com/v1/send</code>
+                          </p>
+                        </div>
+                      </>
+                    )}
+
+                    {whatsapp.provider === 'ultramsg' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>UltraMsg Instance ID</label>
+                          <input
+                            className="form-input"
+                            placeholder="e.g. instance12345"
+                            value={whatsapp.account_id}
+                            onChange={e => setWhatsapp({ ...whatsapp, account_id: e.target.value })}
+                            required={whatsapp.enabled}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Instance Token</label>
+                          <input
+                            className="form-input"
+                            type="password"
+                            placeholder={whatsapp.has_token ? '••••••••' : 'Enter UltraMsg token'}
+                            value={whatsapp.auth_token}
+                            onChange={e => setWhatsapp({ ...whatsapp, auth_token: e.target.value })}
+                            required={whatsapp.enabled && !whatsapp.has_token}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {whatsapp.provider === 'twilio' && (
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                          <div className="form-group">
+                            <label style={{ fontWeight: 500 }}>Account SID</label>
+                            <input
+                              className="form-input"
+                              placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                              value={whatsapp.account_id}
+                              onChange={e => setWhatsapp({ ...whatsapp, account_id: e.target.value })}
+                              required={whatsapp.enabled}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label style={{ fontWeight: 500 }}>Auth Token</label>
+                            <input
+                              className="form-input"
+                              type="password"
+                              placeholder={whatsapp.has_token ? '••••••••' : 'Twilio Auth Token'}
+                              value={whatsapp.auth_token}
+                              onChange={e => setWhatsapp({ ...whatsapp, auth_token: e.target.value })}
+                              required={whatsapp.enabled && !whatsapp.has_token}
+                            />
+                          </div>
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Sender WhatsApp Number (From)</label>
+                          <input
+                            className="form-input"
+                            placeholder="+14155238886 (Twilio Sandbox or Approved Number)"
+                            value={whatsapp.sender_phone}
+                            onChange={e => setWhatsapp({ ...whatsapp, sender_phone: e.target.value })}
+                            required={whatsapp.enabled}
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {whatsapp.provider === 'meta' && (
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                          <div className="form-group">
+                            <label style={{ fontWeight: 500 }}>Phone Number ID</label>
+                            <input
+                              className="form-input"
+                              placeholder="e.g. 104523689234857"
+                              value={whatsapp.account_id}
+                              onChange={e => setWhatsapp({ ...whatsapp, account_id: e.target.value })}
+                              required={whatsapp.enabled}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label style={{ fontWeight: 500 }}>System User Access Token</label>
+                            <input
+                              className="form-input"
+                              type="password"
+                              placeholder={whatsapp.has_token ? '••••••••' : 'EAAG...'}
+                              value={whatsapp.auth_token}
+                              onChange={e => setWhatsapp({ ...whatsapp, auth_token: e.target.value })}
+                              required={whatsapp.enabled && !whatsapp.has_token}
+                            />
+                          </div>
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Approved Template Name (Optional)</label>
+                          <input
+                            className="form-input"
+                            placeholder="e.g. tempsense_alert (Leave empty for standard text message)"
+                            value={whatsapp.template_name}
+                            onChange={e => setWhatsapp({ ...whatsapp, template_name: e.target.value })}
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {whatsapp.provider === 'callmebot' && (
+                      <div className="form-group">
+                        <label style={{ fontWeight: 500 }}>CallMeBot API Key</label>
+                        <input
+                          className="form-input"
+                          type="password"
+                          placeholder={whatsapp.has_token ? '••••••••' : 'Enter CallMeBot API key'}
+                          value={whatsapp.auth_token}
+                          onChange={e => setWhatsapp({ ...whatsapp, auth_token: e.target.value })}
+                          required={whatsapp.enabled && !whatsapp.has_token}
+                        />
+                        <p className="text-xs text-muted mt-4">
+                          To get a free key: send WhatsApp message <code>"I allow callmebot to send me messages"</code> to <code>+34 941 070 338</code>.
+                        </p>
+                      </div>
+                    )}
+
+                    {whatsapp.provider === 'webhook' && (
+                      <>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Webhook Endpoint URL</label>
+                          <input
+                            className="form-input"
+                            placeholder="https://api.yourgateway.com/v1/whatsapp/send"
+                            value={whatsapp.webhook_url}
+                            onChange={e => setWhatsapp({ ...whatsapp, webhook_url: e.target.value })}
+                            required={whatsapp.enabled}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontWeight: 500 }}>Bearer API Token / Secret (Optional)</label>
+                          <input
+                            className="form-input"
+                            type="password"
+                            placeholder={whatsapp.has_token ? '••••••••' : 'Optional Bearer Token'}
+                            value={whatsapp.auth_token}
+                            onChange={e => setWhatsapp({ ...whatsapp, auth_token: e.target.value })}
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {/* Test Dispatch Box */}
+                    <div style={{
+                      marginTop: '24px',
+                      padding: '16px 20px',
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-subtle)'
+                    }}>
+                      <label style={{ display: 'block', fontWeight: 600, fontSize: '14px', marginBottom: '8px' }}>
+                        Test Message Dispatch
+                      </label>
+                      <p className="text-xs text-muted mb-12">
+                        Send a test notification to verify your credentials before enabling automatic alerts:
+                      </p>
+                      <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                        <input
+                          className="form-input"
+                          style={{ maxWidth: '300px' }}
+                          placeholder="Test phone (e.g. +91XXXXXXXXXX)"
+                          value={testPhone}
+                          onChange={e => setTestPhone(e.target.value)}
+                        />
+                        <button
+                          className="btn btn-ghost"
+                          type="button"
+                          onClick={handleTestWhatsApp}
+                          disabled={waTesting}
+                          style={{ width: 'auto' }}
+                        >
+                          {waTesting ? <Loader2 size={16} className="animate-spin mr-8" /> : <Send size={16} className="mr-8" />}
+                          Send Test WhatsApp
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-12 mt-24">
+                      <button className="btn btn-primary" type="submit" disabled={waLoading} style={{ width: 'auto' }}>
+                        {waLoading ? <Loader2 size={16} className="animate-spin mr-8" /> : <Save size={16} className="mr-8" />}
+                        Save WhatsApp Settings
                       </button>
                     </div>
                   </form>

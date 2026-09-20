@@ -247,7 +247,7 @@ router.get('/update/status', authMiddleware, async (req, res) => {
 router.get('/update', authMiddleware, requireRole('admin'), async (req, res) => {
   try {
     const configRes = await pool.query('SELECT auto_update_enabled, auto_update_interval, last_update_check, data_retention_days FROM system_settings LIMIT 1');
-    const config = configRes.rows[0] || { auto_update_enabled: true, auto_update_interval: 24, last_update_check: null, data_retention_days: 0 };
+    const config = configRes.rows[0] || { auto_update_enabled: false, auto_update_interval: 24, last_update_check: null, data_retention_days: 0 };
     
     const gitStatus = await checkForUpdates();
     
@@ -565,5 +565,141 @@ router.post('/gdrive/disconnect', authMiddleware, requireRole('admin'), async (r
   }
 });
 
+// GET /api/settings/whatsapp - Retrieve WhatsApp alert settings
+router.get('/whatsapp', authMiddleware, requireRole('admin'), async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM whatsapp_settings LIMIT 1');
+    if (result.rows.length === 0) {
+      return res.json({
+        enabled: false,
+        provider: 'ultramsg',
+        recipients: '',
+        account_id: '',
+        auth_token: '',
+        has_token: false,
+        sender_phone: '',
+        template_name: '',
+        webhook_url: '',
+        alert_cooldown: 60
+      });
+    }
+    const r = result.rows[0];
+    res.json({
+      enabled: r.enabled === true,
+      provider: r.provider || 'ultramsg',
+      recipients: r.recipients || '',
+      account_id: r.account_id || '',
+      auth_token: r.auth_token ? '••••••••' : '',
+      has_token: !!r.auth_token,
+      sender_phone: r.sender_phone || '',
+      template_name: r.template_name || '',
+      webhook_url: r.webhook_url || '',
+      alert_cooldown: r.alert_cooldown || 60,
+      updated_at: r.updated_at
+    });
+  } catch (err) {
+    console.error('[SETTINGS] GET WhatsApp error:', err);
+    res.status(500).json({ error: 'Failed to fetch WhatsApp settings' });
+  }
+});
+
+// POST /api/settings/whatsapp - Save WhatsApp alert configuration
+router.post('/whatsapp', authMiddleware, requireRole('admin'), async (req, res) => {
+  try {
+    const {
+      enabled,
+      provider,
+      recipients,
+      account_id,
+      auth_token,
+      sender_phone,
+      template_name,
+      webhook_url,
+      alert_cooldown
+    } = req.body;
+
+    let tokenToSave = auth_token;
+    if (!tokenToSave || tokenToSave === '••••••••') {
+      const existing = await pool.query('SELECT auth_token FROM whatsapp_settings LIMIT 1');
+      tokenToSave = existing.rows[0]?.auth_token || '';
+    }
+
+    await pool.query(
+      `UPDATE whatsapp_settings SET
+        enabled = $1,
+        provider = $2,
+        recipients = $3,
+        account_id = $4,
+        auth_token = $5,
+        sender_phone = $6,
+        template_name = $7,
+        webhook_url = $8,
+        alert_cooldown = $9,
+        updated_at = NOW()
+       WHERE id = 1`,
+      [
+        enabled === true,
+        provider || 'ultramsg',
+        recipients || '',
+        account_id || '',
+        tokenToSave || '',
+        sender_phone || '',
+        template_name || '',
+        webhook_url || '',
+        parseInt(alert_cooldown) || 60
+      ]
+    );
+
+    res.json({ success: true, message: 'WhatsApp configuration saved successfully' });
+  } catch (err) {
+    console.error('[SETTINGS] POST WhatsApp error:', err);
+    res.status(500).json({ error: 'Failed to update WhatsApp settings' });
+  }
+});
+
+// POST /api/settings/whatsapp/test - Send a test WhatsApp message
+router.post('/whatsapp/test', authMiddleware, requireRole('admin'), async (req, res) => {
+  try {
+    let {
+      provider,
+      account_id,
+      auth_token,
+      sender_phone,
+      recipient,
+      template_name,
+      webhook_url
+    } = req.body;
+
+    if (!recipient || !recipient.trim()) {
+      return res.status(400).json({ error: 'Recipient phone number is required for test' });
+    }
+
+    if (!auth_token || auth_token === '••••••••') {
+      const saved = await pool.query('SELECT auth_token, account_id, sender_phone, webhook_url FROM whatsapp_settings LIMIT 1');
+      auth_token = saved.rows[0]?.auth_token || '';
+      if (!account_id) account_id = saved.rows[0]?.account_id;
+      if (!sender_phone) sender_phone = saved.rows[0]?.sender_phone;
+      if (!webhook_url) webhook_url = saved.rows[0]?.webhook_url;
+    }
+
+    const { sendTestWhatsAppMessage } = require('../services/whatsappService');
+    const result = await sendTestWhatsAppMessage({
+      provider: provider || 'ultramsg',
+      accountId: account_id,
+      authToken: auth_token,
+      senderPhone: sender_phone,
+      recipient,
+      templateName: template_name,
+      webhookUrl: webhook_url
+    });
+
+    res.json({ success: true, message: `Test WhatsApp message sent to ${recipient}` });
+  } catch (err) {
+    console.error('[SETTINGS] Test WhatsApp error:', err);
+    res.status(400).json({ error: err.message || 'Failed to send test WhatsApp message' });
+  }
+});
+
 module.exports = router;
+
 
