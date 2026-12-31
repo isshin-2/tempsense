@@ -1,4 +1,5 @@
 {
-  "version": "1.0.9",
-  "firmware_url": "https://raw.githubusercontent.com/isshin-2/tempsense/tempsense_ota/firmware.bin"
+  "version": "1.1.4",
+  "firmware_url": "https://krithiks-mac-mini.tailb3a039.ts.net/firmware/TempSense/firmware.bin",
+  "sha256": "4d2af818258d9178d037a7bdff4b68ebb65b99f1e50bb2f262e327c1ea8bc8c6"
 }
